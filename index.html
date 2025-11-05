@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Mensajes Planetas 3D - Órbita Rápida</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: black; font-family: sans-serif; }
+    canvas { display: block; }
+    #blocker {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0,0,0,0.5);
+    }
+    #instructions {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      font-size: 24px;
+      cursor: pointer;
+      color: white;
+    }
+  </style>
+</head>
+<body>
+  <div id="blocker">
+    <div id="instructions">
+      <p>Haz clic para empezar</p>
+      <p style="font-size:20px; color:#ccc; max-width:600px;">
+        Aquest espai recull els missatges perduts, aquells que no han rebut resposta. 
+        Un univers digital on floten paraules oblidades.
+      </p>
+      <p>
+        Movimiento: W A S D<br/>
+        Mirar: Ratón<br/>
+        Saltar: Espacio<br/>
+        Salir: ESC
+      </p>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.152.2/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+    scene.fog = new THREE.Fog(0x000000, 0, 250);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 10, 100);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new PointerLockControls(camera, document.body);
+    const blocker = document.getElementById('blocker');
+    const instructions = document.getElementById('instructions');
+
+    instructions.addEventListener('click', () => controls.lock());
+    controls.addEventListener('lock', () => {
+      instructions.style.display = 'none';
+      blocker.style.display = 'none';
+    });
+    controls.addEventListener('unlock', () => {
+      blocker.style.display = 'block';
+      instructions.style.display = '';
+    });
+
+    const velocity = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+    let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false, canJump = false;
+    const speed = 120.0, jumpHeight = 150.0;
+
+    const onKeyDown = (event) => {
+      switch (event.code) {
+        case 'KeyW': moveForward = true; break;
+        case 'KeyA': moveLeft = true; break;
+        case 'KeyS': moveBackward = true; break;
+        case 'KeyD': moveRight = true; break;
+        case 'Space': if (canJump) velocity.y += jumpHeight; canJump = false; break;
+      }
+    };
+    const onKeyUp = (event) => {
+      switch (event.code) {
+        case 'KeyW': moveForward = false; break;
+        case 'KeyA': moveLeft = false; break;
+        case 'KeyS': moveBackward = false; break;
+        case 'KeyD': moveRight = false; break;
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const planetas = [];
+    const plataformas = [
+      { nombre: 'WhatsApp', carpeta: 'whatsapp', aspect: 1.0, logoFileName: 'whatsapp_logo.png' },
+      { nombre: 'Instagram', carpeta: 'instagram', aspect: 1.0, logoFileName: 'instagram_logo.png' },
+      { nombre: 'Correo', carpeta: 'correo', aspect: 7.0, logoFileName: 'correo_logo.png' },
+      { nombre: 'vinted', carpeta: 'vinted', aspect: 1.33, logoFileName: 'vinted_logo.png' }
+    ];
+
+    const planetRadius = 25;
+    const planetSpacing = 100;
+
+    for (let i = 0; i < plataformas.length; i++) {
+      const geometry = new THREE.SphereGeometry(planetRadius, 64, 64);
+      const texture = new THREE.TextureLoader().load(`textures/${plataformas[i].logoFileName}`);
+      const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.8, metalness: 0.3 });
+      const planeta = new THREE.Mesh(geometry, material);
+      planeta.position.x = (i - 1.5) * planetSpacing;
+      planeta.userData = plataformas[i];
+      scene.add(planeta);
+      planetas.push(planeta);
+    }
+
+    const ambientLight = new THREE.AmbientLight(0x404040, 2);
+    scene.add(ambientLight);
+    const pointLight = new THREE.PointLight(0xffffff, 1, 1000);
+    pointLight.position.set(0, 50, 50);
+    scene.add(pointLight);
+
+    const loader = new THREE.TextureLoader();
+    const todosLosMensajes = [];
+    const mensajesEnElEspacio = [];
+
+    // *** CAMBIO 1 (crearMensaje) ***
+    function crearMensaje(carpeta, imgIndex, aspectRatio) {
+      const textura = loader.load(`${carpeta}/msg${imgIndex}.png`);
+      textura.minFilter = THREE.LinearFilter;
+      textura.magFilter = THREE.LinearFilter;
+      textura.anisotropy = renderer.capabilities.getMaxAnisotropy(); // Mejora detalle a distancia
+      const height = 11; 
+      const width = height * aspectRatio;
+      const geometry = new THREE.PlaneGeometry(width, height);
+      // Opacidad mínima de 0.05
+      const material = new THREE.MeshBasicMaterial({ map: textura, transparent: true, side: THREE.DoubleSide, opacity: 0.8, depthWrite: false });
+      const mensaje = new THREE.Mesh(geometry, material);
+      // Siempre visible
+      mensaje.visible = true; 
+      return mensaje;
+    }
+
+    planetas.forEach(planeta => {
+      const mensajesDelPlaneta = [];
+      for (let i = 1; i <= 20; i++) {
+        const mensaje = crearMensaje(planeta.userData.carpeta, i, planeta.userData.aspect);
+        
+        mensaje.userData.planeta = planeta;
+        mensaje.userData.orbitRadius = planetRadius + 8 + Math.random() * 8; 
+        mensaje.userData.orbitAngle = Math.random() * Math.PI * 2;
+        // *** CAMBIO 1.5 (Velocidad) ***
+        mensaje.userData.orbitSpeed = (Math.random() - 0.5) * 0.01;
+        mensaje.userData.orbitYOffset = (Math.random() - 0.5) * 15;
+
+        scene.add(mensaje);
+        mensajesDelPlaneta.push(mensaje);
+      }
+      todosLosMensajes.push(mensajesDelPlaneta);
+    });
+
+    for (let i = 0; i < 10; i++) {
+      const randomPlataforma = plataformas[Math.floor(Math.random() * plataformas.length)];
+      const randomImgIndex = Math.floor(Math.random() * 5) + 1;
+      const mensaje = crearMensaje(randomPlataforma.carpeta, randomImgIndex, randomPlataforma.aspect); 
+      mensaje.position.set(
+        (Math.random() - 0.5) * 400,
+        (Math.random() - 0.5) * 200,
+        (Math.random() - 0.5) * 400
+      );
+      mensaje.userData.velocidadRotacion = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.005,
+        (Math.random() - 0.5) * 0.005,
+        (Math.random() - 0.5) * 0.005
+      );
+      mensaje.visible = true; 
+      mensaje.material.opacity = 0.5;
+      scene.add(mensaje);
+      mensajesEnElEspacio.push(mensaje);
+    }
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+
+      planetas.forEach(p => p.rotation.y += 0.005);
+      mensajesEnElEspacio.forEach(m => {
+        m.rotation.x += m.userData.velocidadRotacion.x;
+        m.rotation.y += m.userData.velocidadRotacion.y;
+        m.rotation.z += m.userData.velocidadRotacion.z;
+      });
+
+      if (controls.isLocked === true) {
+        velocity.x -= velocity.x * 10.0 * delta;
+        velocity.y -= velocity.y * 10.0 * delta;
+        velocity.z -= velocity.z * 10.0 * delta;
+        velocity.y -= 9.8 * 10.0 * delta; 
+        direction.z = Number(moveForward) - Number(moveBackward);
+        direction.x = Number(moveRight) - Number(moveLeft);
+        direction.normalize();
+        if (moveForward || moveBackward) velocity.z -= direction.z * speed * delta;
+        if (moveLeft || moveRight) velocity.x -= direction.x * speed * delta;
+        controls.moveRight(-velocity.x * delta);
+        controls.moveForward(-velocity.z * delta);
+        controls.getObject().position.y += (velocity.y * delta);
+        if (controls.getObject().position.y < 10) {
+          velocity.y = 0;
+          controls.getObject().position.y = 10;
+          canJump = true;
+        }
+      }
+
+      // *** CAMBIO 2 (animate) ***
+      const mostrarDistancia = planetRadius * 3;
+      planetas.forEach((planeta, index) => {
+        const distancia = camera.position.distanceTo(planeta.position);
+        
+        todosLosMensajes[index].forEach(m => {
+           // 'if (estanVisibles)' y 'm.visible = ...' ELIMINADOS
+           
+           // 1. Actualizar la órbita (siempre)
+           m.userData.orbitAngle += m.userData.orbitSpeed;
+           
+           const p = m.userData.planeta.position;
+           const r = m.userData.orbitRadius;
+           const a = m.userData.orbitAngle;
+           
+           m.position.set(
+             p.x + Math.cos(a) * r,
+             p.y + m.userData.orbitYOffset,
+             p.z + Math.sin(a) * r
+           );
+           
+           // 2. Hacer que miren a la cámara (siempre)
+           m.lookAt(camera.position);
+
+           // 3. Lógica de opacidad y escala (siempre)
+           const factor = Math.max(0.2, 3 - distancia / mostrarDistancia);
+           m.scale.set(factor, factor, factor);
+           
+           // Opacidad con un mínimo de 0.05
+           const opacity = Math.max(0.5, 3 - distancia / mostrarDistancia);
+           m.material.opacity = opacity;
+        });
+      });
+
+      renderer.render(scene, camera);
+    }
+    
+    animate();
+  </script>
+</body>
+</html>
+
+
+<!-- 
+
+--- CAMBIAR TAMAÑO DE MENSAJES: LÍNEA 151 CAMBIAR HEIGHT
+--- AJUSTAR VELOCIDAD DE ÓRBITA: LINEA 171 CAMBIAR ÚLTIMO NÚMERO
+--- CAMBIAR OPACIDAD DE MENSAJES: LÍNEA 262 CAMBIAR PRIMER NÚMERO
+
+-->
+
+
+
+
+
+
